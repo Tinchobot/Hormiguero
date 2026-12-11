@@ -776,13 +776,22 @@
         return pdfjs;
     }
 
+    // Detecta el tipo por el contenido (no por la extensión) y lo manda al lector que corresponde.
     async function cargarArchivo(archivo) {
-        const nombre = archivo.name.toLowerCase();
-        if (nombre.endsWith(".pdf")) return cargarPdf(archivo);
+        let buffer;
+        try {
+            buffer = await archivo.arrayBuffer();
+        } catch (e) {
+            avisar("No pude leer el archivo: " + (e.message || e), "error");
+            return;
+        }
+        if (H.lectorVisaExcel.tipoDeArchivo(buffer) === "pdf") return cargarPdf(archivo, buffer);
 
         let resultado;
         try {
-            const buffer = await archivo.arrayBuffer();
+            const visa = H.lectorVisaExcel.leer(buffer, XLSX);
+            if (visa && visa.adelanto) return avisarAdelanto(visa);
+            if (visa) return mostrarResumen(visa, archivo);
             resultado = H.lectorAnts.leer(buffer, XLSX);
         } catch (e) {
             avisar("No pude leer el archivo: " + (e.message || e), "error");
@@ -790,7 +799,7 @@
         }
 
         if (!resultado) {
-            avisar("Este archivo no parece un Excel exportado de Ants (no encontré las columnas Fecha, Concepto, Tipo y Monto).", "error");
+            avisar("No reconozco este archivo. Puede ser el Excel de Ants (columnas Fecha, Concepto, Tipo y Monto), un resumen Visa Santander en PDF o el Excel \"Movimientos del resumen\" de Visa Santander.", "error");
             return;
         }
 
@@ -816,12 +825,12 @@
         await recargar(ultimo);
     }
 
-    async function cargarPdf(archivo) {
+    async function cargarPdf(archivo, buffer) {
         avisar("Leyendo el resumen…");
         let resultado;
         try {
             const lib = await cargarPdfjs();
-            resultado = await H.lectorVisaSantander.leer(new Uint8Array(await archivo.arrayBuffer()), lib);
+            resultado = await H.lectorVisaSantander.leer(new Uint8Array(buffer || await archivo.arrayBuffer()), lib);
         } catch (e) {
             avisar("No pude leer el PDF: " + (e.message || e), "error");
             return;
@@ -830,8 +839,27 @@
             avisar("Por ahora solo se pueden leer resúmenes Visa Santander. Este PDF no parece uno.", "error");
             return;
         }
+        mostrarResumen(resultado, archivo);
+    }
+
+    // "Últimos consumos" es el período en curso: no se carga como resumen.
+    function avisarAdelanto(a) {
+        const consumido = H.plata(a.consumido.ARS) + (a.consumido.USD ? " + " + H.dolares(a.consumido.USD) : "");
+        avisar(`Este archivo es un adelanto del mes (últimos consumos, ${consumido} hasta ahora), no un resumen cerrado, así que no lo cargué. ` +
+            (a.vencimiento ? `El resumen cierra el ${fechaLarga(a.cierre || a.vencimiento)}: conviene esperar y cargar el resumen cerrado.` : "Conviene esperar al resumen cerrado."), "error");
+    }
+
+    // El mismo resumen puede venir en PDF y en Excel: se reconoce por vencimiento y tarjeta.
+    function documentoIgual(d) {
+        return estado.documentos.find(x => x.id === d.id) ||
+            estado.documentos.find(x => x.vencimiento === d.vencimiento &&
+                (x.tarjetas || []).some(t => d.tarjetas.some(u => u.terminacion === t.terminacion)));
+    }
+
+    function mostrarResumen(resultado, archivo) {
         $("aviso").hidden = true;
-        estado.pendiente = { resultado, archivo: archivo.name, yaCargado: await H.datos.existeDocumento(resultado.documento.id) };
+        const igual = documentoIgual(resultado.documento);
+        estado.pendiente = { resultado, archivo: archivo.name, yaCargado: !!igual, reemplaza: igual ? igual.id : null };
         abrirResumen();
     }
 
@@ -881,7 +909,7 @@
     }
 
     async function importarResumen() {
-        const { resultado, archivo, yaCargado } = estado.pendiente;
+        const { resultado, archivo, reemplaza } = estado.pendiente;
         const d = resultado.documento;
         const mes = $("mesResumen").value;
 
@@ -897,7 +925,7 @@
             }
         }
 
-        if (yaCargado) await H.datos.quitarDocumento(d.id);
+        if (reemplaza) await H.datos.quitarDocumento(reemplaza);
 
         let gastos = H.lectorVisaSantander.aGastos(resultado, mes, H.cambio.valor(tipos, mes));
         const clasificados = new Map(H.reglas.aplicar(estado.reglas, gastos).map(g => [g.id, g]));

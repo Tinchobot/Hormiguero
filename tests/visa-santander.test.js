@@ -15,9 +15,13 @@ require(path.join(raiz, "js/calculos.js"));
 require(path.join(raiz, "js/reglas.js"));
 require(path.join(raiz, "js/cambio.js"));
 require(path.join(raiz, "js/lectores/visa-santander.js"));
+require(path.join(raiz, "js/lectores/visa-santander-excel.js"));
+require(path.join(raiz, "js/lectores/ants-excel.js"));
+const XLSX = require(path.join(raiz, "lib/xlsx.full.min.js"));
 
 const H = globalThis.Hormiguero;
 const L = H.lectorVisaSantander;
+const LX = H.lectorVisaExcel;
 const AHORA = new Date("2026-10-01T09:00:00Z");
 
 // Cada línea: [pagina, y, [[x, texto], ...]]
@@ -245,6 +249,163 @@ test("con una tarjeta o con varias, movimientos e impuestos suman el total del r
     }
 });
 
+// ---------- Excel de Visa Santander ----------
+// Mismos datos inventados que el resumen de una tarjeta del PDF, con la
+// estructura del Excel "Último resumen" y del Excel "Últimos consumos".
+
+const V = null;
+const ENCABEZADO = ["Fecha", "Descripción", "Cuotas", "Comprobante", "Monto en pesos", "Monto en dólares"];
+const FILAS_RESUMEN = [
+    [V, V, V, V, V, V],
+    ["Movimientos del resumen"],
+    ["Tarjeta Visa Crédito terminada en 5555"],
+    [V],
+    ["Fecha de cierre", "Fecha de vencimiento"],
+    ["26/11/2026", "09/12/2026"],
+    ["Total a pagar"],
+    ["$523.001,00", "U$S43,50"],
+    ["Mínimo a pagar"],
+    ["$523.001,00", "U$S43,50"],
+    [V],
+    ["Tarjetas incluidas en el resumen", "Tarjeta de", "Total en pesos", "Total en dólares"],
+    ["Visa Crédito terminada en 5555", "Persona Inventada (Titular)", "$494.000,75", "U$S43,50"],
+    [V],
+    ["Cierres y vencimientos"],
+    ["Resumen actual", "Próximo resumen"],
+    ["Cierre: 26/11/2026", "Cierre: 30/12/2026"],
+    ["Vencimiento: 09/12/2026", "Vencimiento: 08/01/2027"],
+    [V],
+    ["Pago de tarjeta y devoluciones"],
+    ENCABEZADO,
+    ["13/11/2026", "Su pago en pesos 52.297, tc1570,000", "", "-", "$-400.000,00", V],
+    [V],
+    ["Tarjeta de Persona Inventada - Visa Crédito terminada en 5555"],
+    ENCABEZADO,
+    ["31/10/2026", "Tienda online ", "", "932784K", "$20.000,00", V],
+    ["02/11/2026", "Gas del sur 11112222 ", "", "298694*", "$46.000,50", V],
+    ["04/11/2026", "Aguas del pueblo 0000383543 ", "", "000001*", "$30.000,25", V],
+    ["08/11/2026", "Musica plus p1po ", "", "", V, "U$S6,50"],
+    ["10/11/2026", "Luz deb.aut. 000000066741902 ", "", "000001K", "$58.000,00", V],
+    ["14/11/2026", "Juegos *tienda p1px ", "", "", V, "U$S2,00"],
+    ["15/11/2026", "Seguro coop 031097477 -0 ", "", "000001*", "$160.000,00", V],
+    ["17/11/2026", "Telefonia deb aut 000021032079897 ", "", "000001*", "$180.000,00", V],
+    [V, "Video.com 7227 ", "", "390722K", V, "U$S13,00"],
+    ["19/11/2026", "Juegos *bloques ", "", "", V, "U$S2,00"],
+    [V, "Asistente* ia in1u ", "", "968095K", V, "U$S20,00"],
+    ["Total de Visa Crédito terminada en 5555", V, V, V, "$494.000,75", "U$S43,50"],
+    [V],
+    ["Otros conceptos"],
+    ["Descripción", "Monto en pesos"],
+    ["Impuesto de sellos $", "$7.000,00"],
+    ["Iibb percep-cord 3,00%( 2)", "$1.000,25"],
+    ["Db.rg 5617 30% ( 70078,76 )", "$21.000,00"],
+    [V],
+    ["Aviso importante: Este archivo no posee validez legal."],
+];
+
+const FILAS_CONSUMOS = [
+    [V],
+    ["Últimos consumos"],
+    ["Tarjeta Visa Crédito terminada en 5555"],
+    [V],
+    ["Fecha de cierre", "Fecha de vencimiento"],
+    ["30/12/2026", "08/01/2027"],
+    ["Consumido hasta el momento"],
+    ["$55.000,00", "U$S6,50"],
+    [V],
+    ["Pago de tarjeta y devoluciones"],
+    ENCABEZADO,
+    ["09/12/2026", "Su pago en pesos", "", "07266234", "$-600.000,00", V],
+    [V],
+    ["Tarjeta de Persona Inventada - Visa Crédito terminada en 5555"],
+    ENCABEZADO,
+    ["30/11/2026", "Tienda online ", "", "00452218", "$20.000,00", V],
+    ["08/12/2026", "Musica plus p1qg ", "", "00865589", V, "U$S6,50"],
+    ["09/12/2026", "Aguas del pueblo 0000383543 ", "", "00000001", "$33.000,00", V],
+    [V, "Gas del sur 11112222 ", "", "00337941", "$2.000,00", V],
+    ["Subtotal de Visa Crédito terminada en 5555", V, V, V, "$55.000,00", "U$S6,50"],
+];
+
+function excel(filas) {
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, XLSX.utils.aoa_to_sheet(filas), "Visa 5555");
+    return XLSX.write(libro, { bookType: "xlsx", type: "array" });
+}
+
+test("Excel de resumen: fechas, tarjeta, 11 movimientos e impuestos cierran con el total", () => {
+    const { documento: d, movimientos, validacion } = LX.leer(excel(FILAS_RESUMEN), XLSX);
+    assert.equal(d.vencimiento, "2026-12-09");
+    assert.equal(d.cierre, "2026-11-26");
+    assert.equal(d.mesSugerido, "2026-11", "mes anterior al vencimiento");
+    assert.equal(d.tcPago, 1570);
+    assert.deepEqual(d.tarjetas, [{ terminacion: "5555", subtotal: { ARS: 494000.75, USD: 43.5 } }]);
+
+    const consumos = movimientos.filter(m => !m.esImpuesto);
+    const suma = moneda => consumos.filter(m => m.moneda === moneda).reduce((t, m) => t + Math.round(m.monto * 100), 0);
+    assert.equal(consumos.length, 11, "el pago anterior no cuenta");
+    assert.equal(suma("ARS"), 49400075);
+    assert.equal(suma("USD"), 4350);
+    assert.ok(consumos.every(m => m.tarjeta === "5555" && m.monto > 0));
+
+    assert.equal(consumos[0].comprobante, "932784", "se saca la letra o asterisco del final");
+    assert.equal(consumos[0].descripcion, "Tienda online");
+    assert.equal(consumos[8].fecha, "2026-11-17", "sin fecha: hereda la de la fila anterior");
+    assert.equal(consumos[10].fecha, "2026-11-19");
+    assert.equal(consumos[10].monto, 20);
+
+    const imp = movimientos.filter(m => m.esImpuesto);
+    assert.deepEqual(imp.map(m => [m.fecha, m.monto, m.tarjeta]), [
+        ["2026-11-26", 7000, null], ["2026-11-26", 1000.25, null], ["2026-11-26", 21000, null],
+    ]);
+    assert.equal(d.impuestos.ARS, 29000.25);
+    assert.deepEqual(d.total, { ARS: 523001, USD: 43.5 });
+    assert.deepEqual(validacion, { ok: true, problemas: [] });
+});
+
+test("Excel de resumen: avisa si un monto no coincide con el total", () => {
+    const filas = structuredClone(FILAS_RESUMEN);
+    filas.find(f => f[1] === "Tienda online ")[4] = "$21.000,00";
+    const { validacion } = LX.leer(excel(filas), XLSX);
+    assert.equal(validacion.ok, false);
+    assert.match(validacion.problemas[0], /Tarjeta 5555/);
+});
+
+test("Excel de resumen: aGastos funciona igual que con el PDF", () => {
+    const r = LX.leer(excel(FILAS_RESUMEN), XLSX);
+    const gastos = L.aGastos(r, "2026-11", 1570, AHORA);
+    assert.equal(gastos.length, 14);
+    assert.equal(new Set(gastos.map(g => g.id)).size, 14);
+    const usd = gastos.find(g => g.concepto === "Musica plus p1po");
+    assert.equal(usd.montoARS, 10205);
+    assert.ok(gastos.filter(g => g.esImpuesto).every(g => g.categoria === "fijo"));
+    const otra = L.aGastos(LX.leer(excel(FILAS_RESUMEN), XLSX), "2026-11", 1570, AHORA).map(g => g.id);
+    assert.deepEqual(otra, gastos.map(g => g.id), "ids estables");
+});
+
+test("Excel de 'Últimos consumos' se detecta como adelanto y no se lee como resumen", () => {
+    const r = LX.leer(excel(FILAS_CONSUMOS), XLSX);
+    assert.equal(r.adelanto, true);
+    assert.equal(r.documento, undefined);
+    assert.equal(r.vencimiento, "2027-01-08");
+    assert.deepEqual(r.consumido, { ARS: 55000, USD: 6.5 });
+});
+
+test("un Excel que no es de Visa devuelve null (y lo puede probar otro lector)", () => {
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, XLSX.utils.aoa_to_sheet([["Fecha", "Hora", "Concepto", "Tipo", "Monto"], ["01/10/2026", "10:00", "Kiosco", "Evitable", 500]]), "Gastos");
+    const buffer = XLSX.write(libro, { bookType: "xlsx", type: "array" });
+    assert.equal(LX.leer(buffer, XLSX), null);
+    assert.equal(H.lectorAnts.leer(buffer, XLSX).gastos.length, 1);
+});
+
+test("el tipo de archivo se detecta por el contenido, no por el nombre", () => {
+    const pdf = new TextEncoder().encode("%PDF-1.7\n...");
+    assert.equal(LX.tipoDeArchivo(pdf), "pdf");
+    assert.equal(LX.tipoDeArchivo(pdf.buffer), "pdf");
+    assert.equal(LX.tipoDeArchivo(excel(FILAS_RESUMEN)), "excel");
+    assert.equal(LX.tipoDeArchivo(new TextEncoder().encode("a,b\n1,2")), "texto");
+});
+
 // ---------- Gastos ----------
 
 test("aGastos: mes asignado, dólares convertidos e impuestos como fijos", () => {
@@ -406,4 +567,42 @@ test("resumen real de diciembre (una tarjeta): 11 movimientos y los totales cier
     assert.deepEqual(r.documento.total, { ARS: 536976.54, USD: 43.69 });
     assert.equal(consumos[consumos.length - 1].fecha, "2026-11-19");
     assert.deepEqual(r.validacion.problemas, []);
+});
+
+const excelesReales = fs.existsSync(muestras) ? fs.readdirSync(muestras).filter(f => /Visa.*\.xlsx$/i.test(f)) : [];
+const hayResumenXlsx = excelesReales.some(f => /^Último resumen/i.test(f));
+const hayConsumosXlsx = excelesReales.some(f => /^Últimos consumos/i.test(f));
+
+test("Excel real 'Último resumen': 11 movimientos y los totales cierran", { skip: hayResumenXlsx ? false : "no está el Excel en muestras/" }, () => {
+    const f = excelesReales.find(x => /^Último resumen/i.test(x));
+    const r = LX.leer(new Uint8Array(fs.readFileSync(path.join(muestras, f))), XLSX);
+    const consumos = r.movimientos.filter(m => !m.esImpuesto);
+    const sumar = moneda => consumos.filter(m => m.moneda === moneda).reduce((t, m) => t + Math.round(m.monto * 100), 0);
+    assert.equal(r.documento.vencimiento, "2026-12-09");
+    assert.equal(r.documento.mesSugerido, "2026-11");
+    assert.equal(consumos.length, 11);
+    assert.equal(sumar("ARS"), 49785463);
+    assert.equal(sumar("USD"), 4369);
+    assert.equal(r.documento.impuestos.ARS, 39121.91);
+    assert.deepEqual(r.documento.total, { ARS: 536976.54, USD: 43.69 });
+    assert.equal(consumos[consumos.length - 1].fecha, "2026-11-19");
+    assert.deepEqual(r.validacion.problemas, []);
+});
+
+test("Excel real 'Últimos consumos': se avisa que es un adelanto y no se carga", { skip: hayConsumosXlsx ? false : "no está el Excel en muestras/" }, () => {
+    const f = excelesReales.find(x => /^Últimos consumos/i.test(x));
+    const r = LX.leer(new Uint8Array(fs.readFileSync(path.join(muestras, f))), XLSX);
+    assert.equal(r.adelanto, true);
+    assert.equal(r.documento, undefined);
+    assert.equal(r.vencimiento, "2027-01-08");
+});
+
+test("el PDF y el Excel reales de diciembre dan los mismos movimientos", { skip: hayResumenXlsx && pdfs.some(f => f.includes("09-12-2026")) && fs.existsSync(pdfjsRuta) ? false : "faltan el PDF o el Excel en muestras/" }, async () => {
+    const pdfjs = await import("file:///" + pdfjsRuta.replace(/\\/g, "/"));
+    const pdf = await L.leer(new Uint8Array(fs.readFileSync(path.join(muestras, pdfs.find(x => x.includes("09-12-2026"))))), pdfjs);
+    const xl = LX.leer(new Uint8Array(fs.readFileSync(path.join(muestras, excelesReales.find(x => /^Último resumen/i.test(x))))), XLSX);
+    const clave = m => [m.fecha, m.moneda, m.monto, m.esImpuesto].join("|");
+    assert.deepEqual(xl.movimientos.map(clave), pdf.movimientos.map(clave));
+    assert.deepEqual(xl.documento.total, pdf.documento.total);
+    assert.equal(xl.documento.mesSugerido, pdf.documento.mesSugerido);
 });
