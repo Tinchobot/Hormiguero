@@ -153,6 +153,98 @@ test("un PDF que no es resumen tira un error claro", () => {
     assert.throws(() => L.leerLineas(lineas), /fechas de cierre y vencimiento/);
 });
 
+// ---------- Resumen con una sola tarjeta ----------
+// Con una tarjeta el PDF no trae la línea suelta "Movimientos" (solo
+// "Movimientos de <titular>"), y el último movimiento no repite la fecha.
+// Datos inventados con la misma estructura que el resumen real de diciembre.
+
+const UNA_TARJETA = [
+    [1, 93, [[40, "Resumen Visa"]]],
+    [1, 129, [[40, "Persona Inventada"], [427, "Cuenta Nº 0000005678"]]],
+    [1, 206, [[42, "Total a pagar"]]],
+    [1, 263, [[50, "$ 523.001,00"], [230, "U$S 43,50"], [410, "$ 60.000,00"]]],
+    [1, 430, [[60, "29/10/26"], [148, "13/11/26"], [234, "26/11/26"], [320, "09/12/26"], [406, "30/12/26"], [481, "08/01/27"]]],
+    [2, 135, [[83, "Terminada en 5555"]]],
+    [2, 260, [[40, "Pago anterior y devoluciones"]]],
+    [2, 293, [[45, "Fecha"], [104, "Descripción"], [375, "Monto en pesos"], [467, "Monto en dólares"]]],
+    [2, 321, [[45, "13/11/26"], [104, "Saldo anterior"], [396, "$ 400.000,00"], [503, "U$S 60,00"]]],
+    [2, 347, [[104, "Su pago en pesos 500.000,00 tc1570,000"], [392, "-$ 400.000,00"], [499, "-U$S 60,00"]]],
+    [2, 381, [[53, "Saldo del resumen anterior"], [428, "$ 0,00"], [509, "U$S 0,00"]]],
+    [2, 437, [[42, "Movimientos de Persona Inventada"]]],
+    [2, 453, [[42, "Visa crédito terminada en 5555"]]],
+    [2, 487, [[45, "Fecha"], [104, "Descripción"], [253, "Cuota"], [300, "Comprobante"], [380, "Monto en pesos"], [470, "Monto en dólares"]]],
+    [2, 515, [[45, "31/10/26"], [104, "Tienda online"], [300, "932784"], [404, "$ 20.000,00"]]],
+    [2, 540, [[45, "02/11/26"], [104, "Gas del sur 11112222"], [300, "298694"], [404, "$ 46.000,50"]]],
+    [2, 566, [[45, "04/11/26"], [104, "Aguas del pueblo"], [300, "000001"], [404, "$ 30.000,25"]]],
+    [2, 581, [[104, "0000383543"]]],
+    [2, 607, [[45, "08/11/26"], [104, "Musica plus p1poeutx"], [300, "120117"], [509, "U$S 6,50"]]],
+    [2, 633, [[45, "10/11/26"], [104, "Luz deb.aut."], [300, "000001"], [404, "$ 58.000,00"]]],
+    [2, 648, [[104, "000000066741902"]]],
+    [2, 674, [[45, "14/11/26"], [104, "Juegos *tienda p1px6j8f"], [300, "929610"], [509, "U$S 2,00"]]],
+    [2, 700, [[45, "15/11/26"], [104, "Seguro coop 031097477 -0"], [300, "000001"], [399, "$ 160.000,00"]]],
+    [2, 725, [[45, "17/11/26"], [104, "Telefonia deb aut"], [300, "000001"], [399, "$ 180.000,00"]]],
+    [2, 741, [[104, "000021032079897"]]],
+    [3, 89, [[45, "Fecha"], [104, "Descripción"], [253, "Cuota"], [300, "Comprobante"], [380, "Monto en pesos"], [470, "Monto en dólares"]]],
+    [3, 115, [[45, "17/11/26"], [104, "Video.com 722736177"], [300, "390722"], [504, "U$S 13,00"]]],
+    [3, 140, [[45, "19/11/26"], [104, "Juegos *bloques"], [300, "593599"], [509, "U$S 2,00"]]],
+    [3, 166, [[104, "Asistente* ia in1udl6cb"], [300, "968095"], [504, "U$S 20,00"]]],
+    [3, 195, [[103, "Subtotal de Persona Inventada"], [398, "$ 494.000,75"], [503, "U$S 43,50"]]],
+    [3, 240, [[42, "Impuestos, intereses y percepciones"]]],
+    [3, 273, [[45, "Fecha"], [104, "Descripción"], [377, "Monto en pesos"], [469, "Monto en dólares"]]],
+    [3, 301, [[45, "26/11/26"], [104, "Impuesto de sellos $"], [409, "$ 7.000,00"]]],
+    [3, 327, [[104, "Iibb percep-cord 3,00%( 10794,92)"], [417, "$ 1.000,25"]]],
+    [3, 352, [[104, "Db.rg 5617 30% ( 70078,76 )"], [403, "$ 21.000,00"]]],
+    [3, 519, [[54, "Total a pagar"], [400, "$ 523.001,00"], [503, "U$S 43,50"]]],
+    [3, 553, [[54, "Mínimo a pagar"], [406, "$ 60.000,00"]]],
+    [4, 98, [[66, "3 cuotas de $ 177886,80 (TNA Fija: 73,550%)"]]],
+];
+
+function lineasUnaTarjeta() {
+    const paginas = [[], [], [], []];
+    for (const [p, y, celdas] of UNA_TARJETA) {
+        for (const [x, s] of celdas) paginas[p - 1].push({ x, y, s });
+    }
+    return L.extraerLineas(paginas);
+}
+
+test("resumen de una sola tarjeta (sin la línea Movimientos) lee todo y cierra", () => {
+    const { documento: d, movimientos, validacion } = L.leerLineas(lineasUnaTarjeta());
+    assert.equal(d.vencimiento, "2026-12-09");
+    assert.equal(d.mesSugerido, "2026-11");
+    assert.deepEqual(d.tarjetas, [{ terminacion: "5555", subtotal: { ARS: 494000.75, USD: 43.5 } }]);
+
+    const consumos = movimientos.filter(m => !m.esImpuesto);
+    const pesos = consumos.filter(m => m.moneda === "ARS");
+    const usd = consumos.filter(m => m.moneda === "USD");
+    assert.equal(consumos.length, 11);
+    assert.equal(pesos.length, 6);
+    assert.equal(usd.length, 5);
+    assert.equal(pesos.reduce((t, m) => t + Math.round(m.monto * 100), 0), 49400075);
+    assert.equal(usd.reduce((t, m) => t + Math.round(m.monto * 100), 0), 4350);
+    assert.equal(consumos[2].detalle, "0000383543");
+
+    const ultimo = consumos[consumos.length - 1];
+    assert.equal(ultimo.monto, 20);
+    assert.equal(ultimo.fecha, "2026-11-19", "sin fecha: hereda la de la fila anterior");
+    assert.ok(consumos.every(m => m.tarjeta === "5555"));
+
+    assert.equal(movimientos.filter(m => m.esImpuesto).length, 3);
+    assert.equal(d.impuestos.ARS, 29000.25);
+    assert.deepEqual(d.total, { ARS: 523001, USD: 43.5 });
+    assert.deepEqual(validacion, { ok: true, problemas: [] });
+});
+
+test("con una tarjeta o con varias, movimientos e impuestos suman el total del resumen", () => {
+    for (const lineas of [lineasDePrueba(), lineasUnaTarjeta()]) {
+        const { documento, movimientos, validacion } = L.leerLineas(lineas);
+        assert.deepEqual(validacion.problemas, []);
+        const suma = { ARS: 0, USD: 0 };
+        for (const m of movimientos) suma[m.moneda] += Math.round(m.monto * 100);
+        assert.equal(suma.ARS, Math.round(documento.total.ARS * 100));
+        assert.equal(suma.USD, Math.round(documento.total.USD * 100));
+    }
+});
+
 // ---------- Gastos ----------
 
 test("aGastos: mes asignado, dólares convertidos e impuestos como fijos", () => {
@@ -299,4 +391,19 @@ test("los resúmenes reales de muestras/ cierran con su total", { skip: !pdfs.le
         assert.deepEqual(r.validacion.problemas, [], f);
         assert.ok(r.movimientos.length > 0, f);
     }
+});
+
+test("resumen real de diciembre (una tarjeta): 11 movimientos y los totales cierran", { skip: !pdfs.some(f => f.includes("09-12-2026")) || !fs.existsSync(pdfjsRuta) ? "no está el resumen de diciembre en muestras/" : false }, async () => {
+    const pdfjs = await import("file:///" + pdfjsRuta.replace(/\\/g, "/"));
+    const f = pdfs.find(x => x.includes("09-12-2026"));
+    const r = await L.leer(new Uint8Array(fs.readFileSync(path.join(muestras, f))), pdfjs);
+    const consumos = r.movimientos.filter(m => !m.esImpuesto);
+    const sumar = moneda => consumos.filter(m => m.moneda === moneda).reduce((t, m) => t + Math.round(m.monto * 100), 0);
+    assert.equal(consumos.length, 11);
+    assert.equal(sumar("ARS"), 49785463);
+    assert.equal(sumar("USD"), 4369);
+    assert.equal(r.documento.impuestos.ARS, 39121.91);
+    assert.deepEqual(r.documento.total, { ARS: 536976.54, USD: 43.69 });
+    assert.equal(consumos[consumos.length - 1].fecha, "2026-11-19");
+    assert.deepEqual(r.validacion.problemas, []);
 });

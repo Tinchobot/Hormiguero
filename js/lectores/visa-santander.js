@@ -141,6 +141,13 @@
                 continue;
             }
 
+            // Con una sola tarjeta el resumen no trae la línea suelta "Movimientos":
+            // el inicio se reconoce también por "Movimientos de <titular>" o por
+            // el título de la tarjeta.
+            if (seccion === "pago" && (t.startsWith("Movimientos de ") || /^Visa crédito terminada en \d{4}/.test(t))) {
+                seccion = "movimientos";
+            }
+
             if (seccion === "pago") {
                 const tc = /tc\s*([\d.]+,\d+)/.exec(t);
                 if (tc) doc.tcPago = numero(tc[1]);
